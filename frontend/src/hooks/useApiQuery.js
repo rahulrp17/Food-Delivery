@@ -33,6 +33,46 @@ const inFlight = new Map();
 const isAbort = (error) =>
   error?.code === "ERR_CANCELED" || error?.name === "CanceledError" || error?.name === "AbortError";
 
+/**
+ * The API runs on a free-tier host that sleeps when idle. The first request
+ * after a sleep can fail while the instance boots, which used to surface a
+ * "Try again" panel even though a retry seconds later succeeded. Transient
+ * failures are now retried with backoff while the page keeps its skeleton.
+ */
+const RETRY_DELAYS = [1000, 3000, 6000, 10000];
+
+const isTransient = (error) => !error?.status || error.status >= 500 || error.status === 429;
+
+const wait = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+
+const loadWithRetry = async (loader, signal, attempt = 0) => {
+  try {
+    return await loader(signal);
+  } catch (error) {
+    if (isAbort(error) || !isTransient(error) || attempt >= RETRY_DELAYS.length) throw error;
+    await wait(RETRY_DELAYS[attempt], signal);
+    return loadWithRetry(loader, signal, attempt + 1);
+  }
+};
+
 const readStorage = () => {
   if (typeof window === "undefined") return null;
 
@@ -93,7 +133,7 @@ const fetchOnce = (key, loader) => {
   const controller = new AbortController();
 
   const promise = Promise.resolve()
-    .then(() => loader(controller.signal))
+    .then(() => loadWithRetry(loader, controller.signal))
     .then((data) => {
       cache.set(key, { data, error: null, at: Date.now() });
       writeStorage();
@@ -116,12 +156,14 @@ const fetchOnce = (key, loader) => {
 /** Drops a cached entry (or the whole cache) so the next read refetches. */
 export const invalidateApiCache = (key) => {
   if (key) {
+    inFlight.get(key)?.controller.abort();
     cache.delete(key);
     inFlight.delete(key);
     writeStorage();
     return;
   }
 
+  for (const entry of inFlight.values()) entry.controller.abort();
   cache.clear();
   inFlight.clear();
 
@@ -184,6 +226,7 @@ export const useApiQuery = (loader, key, { enabled = true, ttl = DEFAULT_TTL } =
   }, [key, version, enabled, ttl]);
 
   const reload = useCallback(() => {
+    inFlight.get(key)?.controller.abort();
     cache.delete(key);
     inFlight.delete(key);
     writeStorage();

@@ -1,0 +1,22 @@
+name: Keep backend warm
+
+on:
+  schedule:
+    # The Render free instance sleeps after ~15 idle minutes. Pinging every
+    # 10 minutes keeps it awake so visitors never pay the cold-start cost.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: keep-backend-warm
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Ping health endpoint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake backend
+        run: >
+          curl -fsS --max-time 90 --retry 3 --retry-delay 10
+          https://food-del-backend-393c.onrender.com/healthz

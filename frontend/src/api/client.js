@@ -40,7 +40,8 @@ export const apiClient = axios.create({
   baseURL: BASE_URL,
   withCredentials: true,
   headers: { Accept: "application/json" },
-  timeout: 15000,
+  // A cold backend can take a while to accept the first request.
+  timeout: 20000,
 });
 
 // Both names are used across the API modules.

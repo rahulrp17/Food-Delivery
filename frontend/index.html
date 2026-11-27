@@ -12,6 +12,22 @@
     <link rel="preconnect" href="https://food-del-backend-393c.onrender.com" crossorigin />
     <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/playfair-display-sc-400-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      // The API sleeps when idle on the free tier. Start waking it now, in
+      // parallel with the app bundle, so it is usually ready by the time the
+      // first data request is made. no-cors keeps this silent even if the
+      // response is opaque.
+      (function () {
+        try {
+          fetch("https://food-del-backend-393c.onrender.com/healthz", {
+            mode: "no-cors",
+            cache: "no-store",
+          }).catch(function () {});
+        } catch (error) {
+          /* ignore */
+        }
+      })();
+    </script>
     <title>Foodie — Fresh food, delivered</title>
   </head>
   <body>
